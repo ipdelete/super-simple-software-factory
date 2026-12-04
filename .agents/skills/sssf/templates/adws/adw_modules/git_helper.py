@@ -40,14 +40,21 @@ def repo_root() -> Path:
     return Path.cwd().resolve()
 
 
-def commit_all(message: str) -> str:
-    """Stage the working tree and commit it. Returns the new short sha."""
+def commit_all(message: str, since: str | None = None) -> str:
+    """Stage the working tree and commit it. Returns the new short sha.
+
+    `since`: the commit the phase started from. If the agent already committed its
+    own work (HEAD moved past `since`) and nothing is left, that commit stands as
+    the phase's commit rather than failing the run.
+    """
     if not is_repo():
         raise RuntimeError(
             "not a git repository — a commit phase needs one. Run `git init` in the "
             "repo root (and make a first commit) before running an ADW that commits.")
     _git("add", "-A")
     if not _git("status", "--porcelain"):
+        if since and _git("rev-parse", "HEAD") != since:
+            return _git("rev-parse", "--short", "HEAD")
         raise RuntimeError("nothing to commit — the preceding phases changed no files")
     _git("commit", "-m", message)
     return _git("rev-parse", "--short", "HEAD")
