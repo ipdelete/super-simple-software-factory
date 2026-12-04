@@ -203,7 +203,8 @@ def failed_tests(run, result: QualityResult) -> set[str] | None:
     pattern = run.cfg.quality.failure_pattern
     if not pattern:
         return None
-    text = Path(result.checks[0].output_artifact).read_text(errors="replace")
+    check = next(c for c in result.checks if c.name == "test")
+    text = Path(check.output_artifact).read_text(errors="replace")
     return {m.group(1).strip() for m in re.finditer(pattern, text, re.MULTILINE)}
 
 
@@ -217,6 +218,8 @@ def against_baseline(run, result: QualityResult, baseline: set[str] | None) -> Q
     """
     if result.passed or baseline is None:
         return result
+    if any(not c.passed for c in result.checks if c.name != "test"):
+        return result                      # lint/typecheck/build failures are never excused
     now = failed_tests(run, result) or set()
     if not now or not now <= baseline:
         new = sorted(now - baseline)
@@ -227,6 +230,17 @@ def against_baseline(run, result: QualityResult, baseline: set[str] | None) -> Q
     run.console.note(f"tests: only pre-existing failures ({len(now)}), no regressions")
     return QualityResult(passed=True, checks=result.checks, failures=[],
                          artifacts=result.artifacts, preexisting=sorted(now))
+
+
+def run_gates(run) -> QualityResult:
+    """The test phase's gates: the test suite plus every other block set in config
+    (lint, typecheck, build). Unset blocks are skipped, not run as placeholders."""
+    blocks = [test] + [b for b in (lint, typecheck, build) if getattr(run.cfg.quality, b.__name__)]
+    checks = [block(run) for block in blocks]
+    failures = [f"{c.name}: `{c.command}` exited {c.returncode}\n{c.output_tail}".rstrip()
+                for c in checks if not c.passed]
+    return QualityResult(passed=not failures, checks=checks, failures=failures,
+                         artifacts=[c.output_artifact for c in checks])
 
 
 def as_envelope(result: QualityResult, what: str) -> VerifyOutput:

@@ -348,7 +348,10 @@ class ObservabilityConfig(BaseModel):
 class QualityCommands(BaseModel):
     """Real commands for the quality blocks, as argv lists. Each one set here replaces
     that block's placeholder in quality.py, so a repo driven by an external config
-    (not a stamped one) can still run its own suite."""
+    (not a stamped one) can still run its own suite. Unknown keys are refused: a gate
+    that is named but never run is worse than none."""
+
+    model_config = {"extra": "forbid"}
 
     test: Optional[list[str]] = None
     lint: Optional[list[str]] = None
