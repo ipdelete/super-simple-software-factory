@@ -74,7 +74,8 @@ def main(prompt: str, config: str = "adws/adw_sssf_config/sssf.config.yaml", adw
         """Log a deterministic block's verdict — the same shape every ADW uses."""
         passed = sum(1 for check in result.checks if check.passed)
         extra = {"preexisting": "; ".join(result.preexisting)} if result.preexisting else {}
-        ph.log(passed=result.passed, checks=f"{passed}/{len(result.checks)}",
+        ran = ", ".join(f"{c.name} {'ok' if c.passed else 'FAIL'}" for c in result.checks)
+        ph.log(passed=result.passed, checks=f"{passed}/{len(result.checks)}", ran=ran,
                artifacts=", ".join(result.artifacts), **extra)
 
     with run.phase(PhaseParams(name="request", kind="engineer", owner=run.engineer,
@@ -110,9 +111,9 @@ def main(prompt: str, config: str = "adws/adw_sssf_config/sssf.config.yaml", adw
     test = None
     for i in range(1, MAX_FIX_LOOPS + 1):
         with run.phase(PhaseParams(name=f"test_{i}", kind="code", owner="quality",
-                                   description="Run the suite — a known command, so code runs "
-                                               "it and no agent has to rediscover it")) as ph:
-            test = quality.against_baseline(run, quality.run_tests(run), known)
+                                   description="Run the suite and every configured gate (lint, typecheck, build): known "
+                                               "commands, so code runs them and no agent rediscovers them")) as ph:
+            test = quality.against_baseline(run, quality.run_gates(run), known)
             record(ph, test)
 
         if test.passed:
@@ -122,7 +123,7 @@ def main(prompt: str, config: str = "adws/adw_sssf_config/sssf.config.yaml", adw
                                    description="Repair what the suite reported, from its "
                                                "verbatim output")) as ph:
             build = ph.call(AgentCall(output_type=BuildOutput, prompt=prompt,
-                                      previous=quality.as_envelope(test, "tests"),
+                                      previous=quality.as_envelope(test, "quality gates"),
                                       gates=[gates.diff_matches_claims]))
 
     review = None
@@ -148,7 +149,7 @@ def main(prompt: str, config: str = "adws/adw_sssf_config/sssf.config.yaml", adw
         with run.phase(PhaseParams(name="retest", kind="code", owner="quality",
                                    description="Re-run the suite — the revision changed code "
                                                "after the last green result")) as ph:
-            test = quality.against_baseline(run, quality.run_tests(run), known)
+            test = quality.against_baseline(run, quality.run_gates(run), known)
             record(ph, test)
 
     # Red tests or a rejected review stop the chain here: the code stays
