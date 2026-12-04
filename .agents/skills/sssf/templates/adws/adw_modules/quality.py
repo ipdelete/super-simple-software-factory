@@ -31,6 +31,7 @@ deciding.
 
 from __future__ import annotations
 
+import re
 import shlex
 import subprocess
 import time
@@ -194,6 +195,38 @@ def run_tests(run) -> QualityResult:
                  f"{check.output_tail}".rstrip()])
     return QualityResult(passed=check.passed, checks=[check], failures=failures,
                          artifacts=[check.output_artifact])
+
+
+def failed_tests(run, result: QualityResult) -> set[str] | None:
+    """Names of the failing tests, read with config `quality.failure_pattern` from the
+    full log. None when no pattern is configured: then nothing is compared."""
+    pattern = run.cfg.quality.failure_pattern
+    if not pattern:
+        return None
+    text = Path(result.checks[0].output_artifact).read_text(errors="replace")
+    return {m.group(1).strip() for m in re.finditer(pattern, text, re.MULTILINE)}
+
+
+def against_baseline(run, result: QualityResult, baseline: set[str] | None) -> QualityResult:
+    """A regression is a test that passed on the baseline and fails now. Tests that
+    already failed on the baseline don't fail the run, but stay listed in `preexisting`.
+
+    It only ever relaxes a red suite when every failure it can name was already failing.
+    A red run whose failures the pattern can't name stays red: we can't show it isn't
+    a regression.
+    """
+    if result.passed or baseline is None:
+        return result
+    now = failed_tests(run, result) or set()
+    if not now or not now <= baseline:
+        new = sorted(now - baseline)
+        if new:
+            result.failures.insert(0, "regressions (passed on the baseline): " + "; ".join(new))
+        result.preexisting = sorted(now & baseline)
+        return result
+    run.console.note(f"tests: only pre-existing failures ({len(now)}), no regressions")
+    return QualityResult(passed=True, checks=result.checks, failures=[],
+                         artifacts=result.artifacts, preexisting=sorted(now))
 
 
 def as_envelope(result: QualityResult, what: str) -> VerifyOutput:

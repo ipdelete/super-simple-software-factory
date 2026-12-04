@@ -170,6 +170,8 @@ class QualityResult(BaseModel):
     checks: list[QualityCheckResult] = Field(default_factory=list)
     failures: list[str] = Field(default_factory=list)
     artifacts: list[str] = Field(default_factory=list)
+    # Tests that already failed on the baseline, before the build. Listed, never hidden.
+    preexisting: list[str] = Field(default_factory=list)
 
 
 # ── Change capture (git diff, deterministic) ─────────────────────────────────
@@ -352,6 +354,10 @@ class QualityCommands(BaseModel):
     lint: Optional[list[str]] = None
     typecheck: Optional[list[str]] = None
     build: Optional[list[str]] = None
+    # A regex whose first group is a failing test's name in the test command's output,
+    # e.g. TAP / node --test: '^\s*not ok \d+ - (.+)$'. Set it and the test phase judges
+    # against the baseline: only tests that fail now but not before the build count.
+    failure_pattern: Optional[str] = None
 
 
 class SSSFConfig(BaseModel):

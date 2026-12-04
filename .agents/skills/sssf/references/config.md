@@ -68,6 +68,8 @@ quality:
   lint: [npm, run, lint]
 ```
 
+`quality.failure_pattern` (optional): a regex whose first group names a failing test in the test command's output, e.g. `'^\s*not ok \d+ - (.+)$'` for TAP or `node --test`. When set, `adw_simple_sdlc` runs the suite once on the baseline before any change, and a test phase fails only on **regressions**: tests that fail now but passed on the baseline. Tests that already failed are listed as `preexisting` in the phase log, never hidden. A red suite whose failures the pattern can't name stays red.
+
 ### `agents[]`
 
 | Field | Required | Meaning |
