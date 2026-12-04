@@ -72,12 +72,24 @@ def main(prompt: str, config: str = "adws/adw_sssf_config/sssf.config.yaml", adw
     def record(ph, result) -> None:
         """Log a deterministic block's verdict — the same shape every ADW uses."""
         passed = sum(1 for check in result.checks if check.passed)
+        extra = {"preexisting": "; ".join(result.preexisting)} if result.preexisting else {}
         ph.log(passed=result.passed, checks=f"{passed}/{len(result.checks)}",
-               artifacts=", ".join(result.artifacts))
+               artifacts=", ".join(result.artifacts), **extra)
 
     with run.phase(PhaseParams(name="request", kind="engineer", owner=run.engineer,
                                description="Capture the incoming ask")) as ph:
         ph.log(input=prompt, baseline=git_helper.short_sha(baseline))
+
+    # With quality.failure_pattern set, run the suite once before any change, so the
+    # test phases can tell a regression from a failure the baseline already had.
+    known = None
+    if cfg.quality.failure_pattern:
+        with run.phase(PhaseParams(name="baseline_test", kind="code", owner="quality",
+                                   description="Run the suite on the baseline, before any "
+                                               "change, to record what already fails")) as ph:
+            base = quality.run_tests(run)
+            known = quality.failed_tests(run, base) if not base.passed else set()
+            ph.log(passed=base.passed, preexisting="; ".join(sorted(known)) or "none")
 
     with run.phase(PhaseParams(name="plan", kind="agent", owner="planner",
                                description="Turn the request into an implementable plan")) as ph:
@@ -98,7 +110,7 @@ def main(prompt: str, config: str = "adws/adw_sssf_config/sssf.config.yaml", adw
         with run.phase(PhaseParams(name=f"test_{i}", kind="code", owner="quality",
                                    description="Run the suite — a known command, so code runs "
                                                "it and no agent has to rediscover it")) as ph:
-            test = quality.run_tests(run)
+            test = quality.against_baseline(run, quality.run_tests(run), known)
             record(ph, test)
 
         if test.passed:
@@ -134,7 +146,7 @@ def main(prompt: str, config: str = "adws/adw_sssf_config/sssf.config.yaml", adw
         with run.phase(PhaseParams(name="retest", kind="code", owner="quality",
                                    description="Re-run the suite — the revision changed code "
                                                "after the last green result")) as ph:
-            test = quality.run_tests(run)
+            test = quality.against_baseline(run, quality.run_tests(run), known)
             record(ph, test)
 
     # Red tests or a rejected review stop the chain here: the code stays
